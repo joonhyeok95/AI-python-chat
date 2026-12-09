@@ -57,8 +57,8 @@ class Settings(BaseSettings):
     # 키는 환경변수 OPEN_API_KEY (GEMINI_API_KEY 도 인식). 파일에 적지 말고 OS·시크릿 환경변수로
     gemini_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("OPEN_API_KEY", "GEMINI_API_KEY"))
     gemini_model_main: str = "gemini-4-hydrogen"   # 무료 등급 최상위 (SQL 생성)
-    gemini_model_fast: str = "gemini-3.8-flash"    # 무료 Flash 최상위 (보완·판단·요약·답변)
-    gemini_fallback_models: str = "gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite"  # 과부하·한도 시 차례로
+    gemini_model_fast: str = "gemini-3.6-flash"    # 보완·판단·요약·답변 (무료 Flash 중 혼잡이 덜해 빠름)
+    gemini_fallback_models: str = "gemini-3.6-flash,gemini-3.5-flash-lite,gemini-3.8-flash"  # 과부하·한도 시 차례로
     gemini_retries_per_model: int = 2
 
     # ---------------------------------------------------------------- MySQL
