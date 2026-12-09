@@ -40,14 +40,16 @@ const PATH = { reuse: '검증 SQL 재사용', adapt: '검증 SQL 참고', genera
         <span v-if="turn.path" class="chip">{{ PATH[turn.path] ?? turn.path }}</span>
         <button v-if="turn.sql" type="button" class="btn btn-quiet small" @click="showSql = !showSql">
           {{ showSql ? 'SQL 접기' : 'SQL' }}</button>
+        <!-- 평가는 답변당 1건 : 같은 버튼은 다시 누를 수 없고, 다른 쪽을 누르면 평가가 바뀐다 (저장 중에는 둘 다 잠금) -->
         <template v-if="turn.runId && turn.sql">
           <button type="button" class="btn btn-quiet small" :class="{ on: turn.feedback === 'like' }"
-            :aria-pressed="turn.feedback === 'like'" :disabled="!!turn.feedback" @click="emit('feedback', true)">
-            좋아요</button>
+            :aria-pressed="turn.feedback === 'like'" :disabled="turn.feedbackBusy || turn.feedback === 'like'"
+            @click="emit('feedback', true)">좋아요</button>
           <button type="button" class="btn btn-quiet small" :class="{ on: turn.feedback === 'dislike' }"
-            :aria-pressed="turn.feedback === 'dislike'" :disabled="!!turn.feedback" @click="emit('feedback', false)">
-            별로예요</button>
-          <span v-if="turn.feedback === 'like'" class="muted small-text">검증 SQL 로 저장했어요</span>
+            :aria-pressed="turn.feedback === 'dislike'" :disabled="turn.feedbackBusy || turn.feedback === 'dislike'"
+            @click="emit('feedback', false)">별로예요</button>
+          <span v-if="turn.feedback === 'like' && turn.inRag !== false" class="muted small-text">검증 SQL 로 저장했어요</span>
+          <span v-else-if="turn.feedback" class="muted small-text">평가했어요 (다른 쪽을 누르면 바뀝니다)</span>
         </template>
       </div>
       <pre v-if="showSql && turn.sql" class="sql">{{ turn.sql }}</pre>
@@ -68,7 +70,7 @@ const PATH = { reuse: '검증 SQL 재사용', adapt: '검증 SQL 참고', genera
 .answer { margin: 0; white-space: pre-line; }
 .foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .small { min-height: 28px; padding: 0 8px; font-size: 13px; color: var(--ink-2); }
-.small.on { color: var(--accent); font-weight: 600; }
+.small.on { color: var(--accent); font-weight: 600; background: var(--accent-soft); opacity: 1; }
 .small-text { font-size: 12px; }
 .sql { margin: 0; padding: 10px; border-radius: var(--radius); background: var(--surface-2); font-size: 12px; overflow: auto; }
 </style>

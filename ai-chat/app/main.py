@@ -23,8 +23,11 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.concurrency import iterate_in_threadpool
 
 from app import sqlguard
+from app.admin import router as admin_router
+from app.auth import current_user, deps_of, is_admin
 from app.catalog import load_catalog
 from app.config import Settings, get_settings
+from app.feedback import apply_feedback
 from app.executor import OpsExecutor, SqlExecutionError
 from app.graph.build import build_graph, create_checkpointer
 from app.graph.nodes import Deps
@@ -67,22 +70,9 @@ async def lifespan(app: FastAPI):
 settings = get_settings()
 app = FastAPI(title="GSRE AI Chat", lifespan=lifespan,
               docs_url=None if settings.app_env == "prod" else "/docs", redoc_url=None)
-app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_methods=["GET", "POST"],
+app.include_router(admin_router)
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_methods=["GET", "POST", "DELETE"],
                    allow_headers=["Content-Type", "X-User-Id"], allow_credentials=True)
-
-
-# ---------------------------------------------------------------- 사용자 식별
-def current_user(request: Request) -> str:
-    s = get_settings()
-    header = "X-User-Id" if s.auth_mode == "header" else s.sso_user_header
-    user = request.headers.get(header)
-    if not user:
-        raise HTTPException(401, f"사용자 식별 헤더({header})가 없습니다")
-    return user[:100]
-
-
-def deps_of(request: Request) -> Deps:
-    return request.app.state.deps
 
 
 # ---------------------------------------------------------------- 채팅 (SSE)
@@ -136,13 +126,15 @@ def _run_graph(graph, payload, config) -> Iterator[dict]:
 @app.post("/api/chat/{thread_id}")
 async def ask(thread_id: str, body: AskBody, request: Request, user: str = Depends(current_user)):
     d = deps_of(request)
+    _not_deleted(d, thread_id)
     owner = d.store.ensure_conversation(thread_id, user, body.question)
     if owner != user:
         raise HTTPException(403, "다른 사용자의 대화입니다")
     graph = request.app.state.graph
     config = {"configurable": {"thread_id": thread_id}}
-    pending = graph.get_state(config)
-    if pending.next:
+    # 승인·선택 카드가 실제로 걸려 있을 때만 막는다. 오류·연결 끊김으로 중간에 멈춘 실행(next 는 남았지만
+    # interrupt 없음)은 새 질문으로 덮어쓴다 - 새 입력을 주면 LangGraph 는 처음부터 다시 실행한다
+    if _waiting(graph, config):
         raise HTTPException(409, "확인을 기다리는 단계가 있습니다. 먼저 승인하거나 선택해 주세요")
     d.store.touch(thread_id)
     payload = initial_state(thread_id, user, d.store.next_turn_no(thread_id), body.question.strip())
@@ -152,12 +144,12 @@ async def ask(thread_id: str, body: AskBody, request: Request, user: str = Depen
 @app.post("/api/chat/{thread_id}/resume")
 async def resume(thread_id: str, body: ResumeBody, request: Request, user: str = Depends(current_user)):
     d = deps_of(request)
+    _not_deleted(d, thread_id)
     if d.store.owner(thread_id) != user:  # 승인자 = 질문한 사람 본인
         raise HTTPException(403, "질문한 사람만 승인·선택할 수 있습니다")
     graph = request.app.state.graph
     config = {"configurable": {"thread_id": thread_id}}
-    pending = graph.get_state(config)
-    waiting = next((t.name for t in pending.tasks if t.interrupts), None)
+    waiting = _waiting(graph, config)
     if waiting is None:
         raise HTTPException(409, "확인을 기다리는 단계가 없습니다")
     value = body.suggest if waiting == "suggest" else body.approval
@@ -165,6 +157,31 @@ async def resume(thread_id: str, body: ResumeBody, request: Request, user: str =
         raise HTTPException(400, f"'{waiting}' 단계에 맞는 응답이 필요합니다")
     return EventSourceResponse(iterate_in_threadpool(
         _run_graph(graph, Command(resume=value.model_dump()), config)))
+
+
+def _not_deleted(d, thread_id: str) -> None:
+    if d.store.is_deleted(thread_id):
+        raise HTTPException(404, "삭제된 대화입니다")
+
+
+def _waiting(graph, config) -> str | None:
+    """승인·선택을 기다리는 노드 이름 (없으면 None)."""
+    state = graph.get_state(config)
+    return next((t.name for t in state.tasks if t.interrupts), None)
+
+
+@app.get("/api/chat/{thread_id}/pending")
+def pending(thread_id: str, request: Request, user: str = Depends(current_user)):
+    """다시 연 대화에 걸려 있는 승인·선택 카드 (없으면 null) - 화면이 카드를 다시 보여준다."""
+    d = deps_of(request)
+    if d.store.owner(thread_id) not in (None, user):
+        raise HTTPException(403, "다른 사용자의 대화입니다")
+    _not_deleted(d, thread_id)
+    state = request.app.state.graph.get_state({"configurable": {"thread_id": thread_id}})
+    for task in state.tasks:
+        for it in task.interrupts:
+            return {"node": task.name, "payload": it.value, "question": state.values.get("question")}
+    return None
 
 
 @app.get("/api/threads")
@@ -177,7 +194,20 @@ def messages(thread_id: str, request: Request, user: str = Depends(current_user)
     d = deps_of(request)
     if d.store.owner(thread_id) not in (None, user):
         raise HTTPException(403, "다른 사용자의 대화입니다")
+    _not_deleted(d, thread_id)
     return d.store.messages(thread_id)
+
+
+@app.delete("/api/threads/{thread_id}")
+def delete_thread(thread_id: str, request: Request, user: str = Depends(current_user)):
+    """채팅 삭제 (soft delete) - 목록·조회·새 질문에서 숨김. DB 의 대화·실행 이력·평가는 보존."""
+    d = deps_of(request)
+    if d.store.owner(thread_id) != user:
+        raise HTTPException(404, "대화가 없습니다")
+    if not d.store.soft_delete(thread_id, user):
+        raise HTTPException(404, "이미 삭제된 대화입니다")
+    d.memory.clear(thread_id)
+    return {"deleted": thread_id}
 
 
 # ---------------------------------------------------------------- 평가 → 검증 SQL
@@ -188,23 +218,20 @@ class FeedbackBody(BaseModel):
 
 @app.post("/api/runs/{run_id}/feedback")
 def feedback(run_id: int, body: FeedbackBody, request: Request, user: str = Depends(current_user)):
+    """좋아요 → 검증 SQL(ES)에 적재(+1), 별로예요 → 이미 있으면 점수 -1 (0 이하면 검색 제외).
+
+    평가를 바꾸면(좋아요↔별로예요) 차이만큼(±2) 반영한다. 같은 평가를 다시 누르면 변화 없음.
+    """
     d = deps_of(request)
     run = d.store.get_run(run_id)
     if not run or run["user_id"] != user:
         raise HTTPException(404, "실행 이력이 없습니다")
-    first = d.store.save_feedback(run_id, user, body.liked, body.comment)
-    promoted = False
-    if run["executed_sql"] and not run["error"] and first:
-        fp = sqlguard.fingerprint(run["executed_sql"])
-        tables = sqlguard.check(run["executed_sql"], d.catalog, d.settings.sql_max_rows).tables
-        if body.liked:
-            d.search.upsert_vetted(fp, run["question"], run["executed_sql"], tables, "user_liked", d.catalog.schema_hash, +1)
-            promoted = True
-        elif d.search.get_vetted(fp):
-            d.search.upsert_vetted(fp, run["question"], run["executed_sql"], tables, "user_liked", d.catalog.schema_hash, -1)
-        d.store.upsert_vetted_meta(fp, run["question"], run["executed_sql"], tables, "user_liked", body.liked,
-                                   d.catalog.schema_hash, user)
-    return {"saved": True, "promoted": promoted}
+    return apply_feedback(d, run, user, body.liked, body.comment)
+
+
+@app.get("/api/me")
+def me(user: str = Depends(current_user)):
+    return {"user": user, "admin": is_admin(user)}
 
 
 # ---------------------------------------------------------------- 내부 (MCP 서버용)

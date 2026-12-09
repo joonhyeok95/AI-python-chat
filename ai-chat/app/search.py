@@ -152,6 +152,36 @@ class Search:
                 hints.append(f"{item['term']} = {', '.join(words[1:])}{note}")
         return hints
 
+    # ------------------------------------------------------------------ 검증 SQL 관리 (관리자 화면)
+    def list_vetted(self, q: str | None, trust: str | None, page: int, size: int) -> dict:
+        # 질문·바꿔 말한 질문(nori) + 테이블 이름 (sql 원문은 색인하지 않음)
+        must = [{"bool": {"should": [
+            {"multi_match": {"query": q, "fields": ["question^2", "paraphrases"]}},
+            {"term": {"tables": q.strip().lower()}},
+        ], "minimum_should_match": 1}}] if q else [{"match_all": {}}]
+        filters = [{"term": {"trust": trust}}] if trust else []
+        resp = self.es.search(
+            index=self.s.index("vetted_sql"), from_=page * size, size=size, track_total_hits=True,
+            query={"bool": {"must": must, "filter": filters}},
+            sort=None if q else [{"updated_at": {"order": "desc"}}],
+        )
+        items = [{"vetted_id": h["_id"], **h["_source"]} for h in resp["hits"]["hits"]]
+        counts = self.es.search(index=self.s.index("vetted_sql"), size=0,
+                                aggs={"trust": {"terms": {"field": "trust"}}})["aggregations"]["trust"]["buckets"]
+        return {"total": resp["hits"]["total"]["value"], "page": page, "size": size, "items": items,
+                "trust_counts": {b["key"]: b["doc_count"] for b in counts}}
+
+    def save_vetted(self, vetted_id: str, doc: dict) -> None:
+        doc = {**doc, "updated_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+        self.es.index(index=self.s.index("vetted_sql"), id=vetted_id, document=doc, refresh="wait_for")
+
+    def delete_vetted(self, vetted_id: str) -> bool:
+        try:
+            self.es.delete(index=self.s.index("vetted_sql"), id=vetted_id, refresh="wait_for")
+            return True
+        except NotFoundError:
+            return False
+
     # ------------------------------------------------------------------ 검증 SQL 적재
     def get_vetted(self, vetted_id: str) -> dict | None:
         try:
@@ -170,7 +200,7 @@ class Search:
             if question != existing["question"] and question not in paraphrases:
                 paraphrases.append(question)
             doc = {**existing, "paraphrases": paraphrases[-20:],
-                   "like_count": max(0, existing.get("like_count", 0) + like_delta), "updated_at": now}
+                   "like_count": existing.get("like_count", 0) + like_delta, "updated_at": now}
             if existing.get("trust") == "verified":
                 doc["trust"] = "verified"
             elif doc["like_count"] <= 0:
@@ -179,6 +209,6 @@ class Search:
                 doc["trust"] = trust
         else:
             doc = {"question": question, "paraphrases": [], "sql": sql, "tables": tables, "trust": trust,
-                   "like_count": max(0, like_delta), "schema_hash": schema_hash, "updated_at": now}
+                   "like_count": like_delta, "schema_hash": schema_hash, "updated_at": now}
         self.es.index(index=index, id=vetted_id, document=doc, refresh="wait_for")
         return doc

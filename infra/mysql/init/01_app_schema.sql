@@ -10,10 +10,11 @@ CREATE TABLE conversation (
     user_id         VARCHAR(100)  NOT NULL COMMENT '질문자 = 승인자',
     title           VARCHAR(200)  NULL     COMMENT '첫 질문 요약',
     summary_json    JSON          NULL     COMMENT '누적 요약 스냅샷 (Redis 요약과 같은 구조)',
+    deleted_at      DATETIME(3)   NULL     COMMENT '사용자 삭제 시각 (soft delete - 목록·조회에서 숨김, 이력·평가는 보존)',
     created_at      DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at      DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (thread_id),
-    KEY ix_conversation_user (user_id, updated_at)
+    KEY ix_conversation_user (user_id, deleted_at, updated_at)
 ) COMMENT='대화';
 
 CREATE TABLE chat_message (

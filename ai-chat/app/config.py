@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     # 사용자 식별 : header = X-User-Id 헤더 (local·dev 전용) / sso = 앞단 게이트웨이가 넣는 헤더만 신뢰
     auth_mode: Literal["header", "sso"] = "header"
     sso_user_header: str = "X-Forwarded-User"
+    # 관리자 (RAG 관리·평가 분석 화면) - 사용자 ID 쉼표 구분
+    admin_users: str = ""
     # MCP 서버 → /internal API 호출 토큰
     internal_api_token: SecretStr | None = None
 
@@ -86,6 +88,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def admin_user_list(self) -> set[str]:
+        return {u.strip() for u in self.admin_users.split(",") if u.strip()}
 
     def index(self, name: str) -> str:
         return f"{self.es_index_prefix}-{name}"

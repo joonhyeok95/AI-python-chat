@@ -1,5 +1,8 @@
 // ai-chat API. 채팅은 POST + SSE 라 EventSource 대신 fetch 스트림을 읽는다.
-import type { ApprovalChoice, SuggestChoice, ThreadItem, StoredMessage } from './types'
+import type {
+  ApprovalChoice, ApprovalPayload, FeedbackPage, FeedbackResult, FeedbackSummary, SqlCheck, StoredMessage, SuggestChoice, SuggestPayload, ThreadItem,
+  VettedInput, VettedItem, VettedPage,
+} from './types'
 
 const BASE = import.meta.env.VITE_API_BASE ?? ''
 const AUTH_MODE = import.meta.env.VITE_AUTH_MODE ?? 'header'
@@ -72,11 +75,57 @@ export function resume(threadId: string, body: { suggest?: SuggestChoice; approv
   return stream(`/api/chat/${encodeURIComponent(threadId)}/resume`, body, onEvent)
 }
 
-export async function sendFeedback(runId: number, liked: boolean): Promise<{ promoted: boolean }> {
+export async function sendFeedback(runId: number, liked: boolean): Promise<FeedbackResult> {
   const res = await fetch(`${BASE}/api/runs/${runId}/feedback`, {
     method: 'POST', headers: headers(), body: JSON.stringify({ liked }),
   })
   return json(res)
+}
+
+export async function fetchMe(): Promise<{ user: string; admin: boolean }> {
+  return json(await fetch(`${BASE}/api/me`, { headers: headers() }))
+}
+
+// ---------------------------------------------------------------- 관리자
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(BASE + path, { method, headers: headers(), body: body === undefined ? undefined : JSON.stringify(body) })
+  if (!res.ok) {
+    const b = await res.json().catch(() => ({}))
+    const detail = b.detail
+    const message = typeof detail === 'string' ? detail
+      : detail?.errors ? `${detail.message}: ${detail.errors.join(', ')}` : detail?.message ?? `요청 실패 (${res.status})`
+    throw new ApiError(res.status, message)
+  }
+  return res.json() as Promise<T>
+}
+
+export function listVetted(params: { q?: string; trust?: string; page: number; size: number }): Promise<VettedPage> {
+  const qs = new URLSearchParams({ page: String(params.page), size: String(params.size) })
+  if (params.q) qs.set('q', params.q)
+  if (params.trust) qs.set('trust', params.trust)
+  return send('GET', `/api/admin/vetted?${qs}`)
+}
+export const createVetted = (body: VettedInput) => send<VettedItem>('POST', '/api/admin/vetted', body)
+export const updateVetted = (id: string, body: VettedInput) =>
+  send<VettedItem & { previous_id: string | null }>('PUT', `/api/admin/vetted/${id}`, body)
+export const deleteVetted = (id: string) => send<{ deleted: string }>('DELETE', `/api/admin/vetted/${id}`)
+export const checkSql = (sql: string) => send<SqlCheck>('POST', '/api/admin/sql/check', { sql, preview: true })
+export const fetchFeedbackSummary = (days: number) => send<FeedbackSummary>('GET', `/api/admin/feedback/summary?days=${days}`)
+export function fetchFeedback(params: { liked?: boolean; page: number; size: number }): Promise<FeedbackPage> {
+  const qs = new URLSearchParams({ page: String(params.page), size: String(params.size) })
+  if (params.liked !== undefined) qs.set('liked', String(params.liked))
+  return send('GET', `/api/admin/feedback?${qs}`)
+}
+export const promoteRun = (runId: number, body: { question?: string; sql?: string }) =>
+  send<VettedItem>('POST', `/api/admin/runs/${runId}/promote`, body)
+
+export async function fetchPending(threadId: string)
+  : Promise<{ node: string; payload: SuggestPayload | ApprovalPayload; question: string } | null> {
+  return json(await fetch(`${BASE}/api/chat/${encodeURIComponent(threadId)}/pending`, { headers: headers() }))
+}
+
+export async function deleteThread(threadId: string): Promise<void> {
+  await json(await fetch(`${BASE}/api/threads/${encodeURIComponent(threadId)}`, { method: 'DELETE', headers: headers() }))
 }
 
 export async function fetchThreads(): Promise<ThreadItem[]> {

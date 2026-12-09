@@ -57,6 +57,10 @@ class ChatMemory:
         self.r.set(self._summary_key(thread_id), summary.model_dump_json(), ex=self.s.chat_ttl_sec)
         self.store.save_summary(thread_id, summary)
 
+    def clear(self, thread_id: str) -> None:
+        """단기 기억(최근 턴·요약) 삭제 - 원본은 MySQL 에 남는다."""
+        self.r.delete(self._turns_key(thread_id), self._summary_key(thread_id))
+
     def _write(self, thread_id: str, turns: list[Turn], summary: ConversationSummary) -> None:
         key = self._turns_key(thread_id)
         pipe = self.r.pipeline()

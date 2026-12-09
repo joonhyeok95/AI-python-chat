@@ -69,9 +69,27 @@ prod 는 `CORS_ORIGINS='*'`, `AUTH_MODE=header`, `LLM_PROVIDER=fake`, `CHECKPOIN
 - 대상 스키마 설명은 `ai-chat/catalog/schema_catalog.yaml` (정확도에 가장 큰 영향). 실제 스키마로 바꾸면 `init_es.py` 다시 실행
 - `infra/mysql/init/02_ops_schema.sql` 은 **샘플** 8개 테이블과 최근 24시간 데이터
 
+## 관리자 화면 (ADMIN_USERS 에 있는 사용자)
+
+| 화면 | 내용 |
+|---|---|
+| RAG 관리 | 검증 SQL 검색(질문·테이블)·등급 필터, 질문·바꿔 말한 질문·SQL·등급 수정, 검사·미리보기, 직접 등록, 삭제. SQL 구조를 바꾸면 지문(ID)이 바뀌어 새 문서로 저장 |
+| 평가 분석 | 기간별 평가 수·좋아요율·평가 참여율, 일별 추이, SQL 경로·실행 방식·테이블별 좋아요율, 평가 목록(코멘트·SQL). 별로예요 받은 SQL 을 고쳐 바로 검증 SQL 로 등록 |
+
+평가 규칙 (`ai-chat/app/feedback.py`) : 사용자·답변당 1건. 같은 평가 반복은 무시, 좋아요↔별로예요 전환은 이전 평가를 대체(±2),
+연속 클릭·동시 요청도 한 번만 반영. 좋아요 → 검증 SQL 적재(+1), 별로예요 → 이미 있으면 -1, 점수 0 이하면 검색 제외(demoted).
+
+## 테스트 데이터 (local)
+
+```bash
+cd ai-chat && APP_ENV=local .venv/Scripts/python scripts/seed_local.py           # 대화 6 · 실행 12 · 평가 10 (이미 있으면 건너뜀)
+APP_ENV=local .venv/Scripts/python scripts/seed_local.py --reset                 # 시드만 지우고 다시
+```
+운영 지표 샘플은 MySQL 이벤트(`infra/mysql/init/04_sample_refresh.sql`)가 5분마다 최신 시각으로 당겨 온다 (local 전용).
+
 ## 테스트
 
 ```bash
-cd ai-chat && .venv/Scripts/python -m pytest      # SQL 검사기, Claude 요청 모양(구조화 출력·effort·fallback·캐시), prod 설정 차단
+cd ai-chat && .venv/Scripts/python -m pytest      # SQL 검사기, Claude 요청 모양, prod 설정 차단 + (local 인프라가 있으면) 평가 규칙·관리자 API 통합 테스트
 cd front && npm run type-check
 ```
