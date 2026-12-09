@@ -1,0 +1,68 @@
+/* 디자인 토큰 - 색·간격은 변수만 사용 */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;
+  --ink: #16191d;
+  --ink-2: #4a5059;
+  --ink-3: #6b727c;
+  --rule: #dfe3e8;
+  --accent: #1f5fbf;
+  --accent-ink: #ffffff;
+  --accent-soft: #e6eefb;
+  --ok: #1d7a4d;
+  --warn: #8a5a00;
+  --warn-soft: #fcf3dd;
+  --danger: #b3261e;
+  --danger-soft: #fbe9e7;
+  --radius: 8px;
+  --font: 'Pretendard Variable', Pretendard, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111418;
+    --surface: #181c21;
+    --surface-2: #20252c;
+    --ink: #e8ebef;
+    --ink-2: #b6bcc5;
+    --ink-3: #8e959f;
+    --rule: #2d333b;
+    --accent: #6ea3f0;
+    --accent-ink: #0d1117;
+    --accent-soft: #1c2a40;
+    --ok: #5cc28e;
+    --warn: #e0b14d;
+    --warn-soft: #2e2614;
+    --danger: #f08a80;
+    --danger-soft: #3a1d1a;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.55 var(--font); }
+button, input, textarea { font: inherit; color: inherit; }
+code, pre, .mono { font-family: var(--mono); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 36px; padding: 0 14px; border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--surface); cursor: pointer;
+}
+.btn:hover { background: var(--surface-2); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn:focus-visible, .input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn-primary:hover { background: var(--accent); filter: brightness(1.06); }
+.btn-quiet { border-color: transparent; background: transparent; }
+.input {
+  width: 100%; min-height: 36px; padding: 8px 10px; border: 1px solid var(--rule);
+  border-radius: var(--radius); background: var(--surface);
+}
+.muted { color: var(--ink-3); }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); padding: 14px 16px; }
+.chip { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); font-size: 12px; }

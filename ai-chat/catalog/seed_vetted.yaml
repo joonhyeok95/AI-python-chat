@@ -1,0 +1,39 @@
+# 처음부터 넣어 두는 검증 SQL (trust=verified). 이후에는 사용자의 좋아요로 쌓인다
+- question: 최근 1시간 CPU 사용률이 높은 호스트 상위 10개
+  sql: |
+    SELECT h.hostname, h.cluster, ROUND(AVG(m.cpu_usage_pct), 1) AS avg_cpu_pct, MAX(m.cpu_usage_pct) AS max_cpu_pct
+    FROM os_health_metrics m JOIN hosts h ON h.host_id = m.host_id
+    WHERE m.ts >= NOW() - INTERVAL 1 HOUR
+    GROUP BY h.hostname, h.cluster
+    ORDER BY avg_cpu_pct DESC
+    LIMIT 10
+- question: 최근 1시간 재시작이 발생한 파드 목록
+  sql: |
+    SELECT cluster, namespace, pod_name, MAX(restart_count) - MIN(restart_count) AS restarts, MAX(oom_killed) AS oom_killed
+    FROM k8s_pod_metrics
+    WHERE ts >= NOW() - INTERVAL 1 HOUR
+    GROUP BY cluster, namespace, pod_name
+    HAVING restarts > 0 OR MAX(oom_killed) = 1
+    ORDER BY restarts DESC
+- question: 오늘 로드밸런서별 5xx 오류율
+  sql: |
+    SELECT lb_name, SUM(http_5xx) AS errors_5xx,
+           ROUND(100 * SUM(http_5xx) / NULLIF(SUM(http_2xx + http_3xx + http_4xx + http_5xx), 0), 2) AS error_rate_pct
+    FROM lb_metrics
+    WHERE ts >= CURDATE() AND lb_type = 'L7'
+    GROUP BY lb_name
+    ORDER BY error_rate_pct DESC
+- question: 현재 발생 중인 critical 알림
+  sql: |
+    SELECT ts, source, target, cluster, rule_name, summary
+    FROM alerts
+    WHERE ts >= NOW() - INTERVAL 7 DAY AND status = 'firing' AND severity = 'critical'
+    ORDER BY ts DESC
+- question: 사용률 80% 이상인 스토리지 볼륨
+  sql: |
+    SELECT v.volume_name, v.cluster, v.storage_class, v.capacity_gb, v.used_gb,
+           ROUND(100 * v.used_gb / v.capacity_gb, 1) AS used_pct, v.status
+    FROM storage_volume_metrics v
+    WHERE v.ts = (SELECT MAX(ts) FROM storage_volume_metrics WHERE ts >= NOW() - INTERVAL 1 HOUR)
+      AND v.used_gb / v.capacity_gb >= 0.8
+    ORDER BY used_pct DESC

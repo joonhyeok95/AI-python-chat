@@ -1,0 +1,20 @@
+[project]
+name = "gsre-mcp"
+version = "0.1.0"
+description = "GSRE 운영 지표 DB MCP 서버 (ai-chat /internal API 경유)"
+requires-python = ">=3.11"
+dependencies = [
+  "mcp>=2.3,<3",
+  "httpx>=0.27",
+  "pydantic-settings>=2.4",
+]
+
+[project.scripts]
+gsre-mcp = "gsre_mcp.server:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["gsre_mcp*"]

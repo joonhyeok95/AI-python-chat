@@ -1,0 +1,71 @@
+# ============================================================
+# GSRE 인프라 (local 개발용) : MySQL · Elasticsearch(nori) · Redis Stack
+#  - 실행 : docker compose --env-file .env.local up -d --build
+#  - 값은 .env.local (gitignore, .env.example 복사) - dev/prod 는 관리형 서비스를 쓰고
+#    애플리케이션 쪽 .env.dev / .env.prod 의 접속 정보만 바꾼다
+#  - 포트는 다른 프로젝트와 겹치지 않게 1xxxx 대역, 모두 127.0.0.1 에만 바인딩
+# ============================================================
+name: gsre
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: gsre-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD 필요}
+      # 초기화 스크립트(mysql/init/03_users.sh)가 쓰는 계정 비밀번호
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD 필요}
+      RO_DB_PASSWORD: ${RO_DB_PASSWORD:?RO_DB_PASSWORD 필요}
+      TZ: Asia/Seoul
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+09:00
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-13306}:3306"
+    volumes:
+      - gsre-mysql-data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  elasticsearch:
+    build: ./elasticsearch
+    image: gsre-elasticsearch:8.17.4-nori
+    container_name: gsre-elasticsearch
+    environment:
+      discovery.type: single-node
+      # local 만 보안 끔. dev/prod 는 보안을 켠 클러스터 + ES_API_KEY 로 접속
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms${ES_HEAP:-512m} -Xmx${ES_HEAP:-512m}
+    ports:
+      - "127.0.0.1:${ES_PORT:-19200}:9200"
+    volumes:
+      - gsre-es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  # 채팅 최근 3턴·누적 요약 + LangGraph 체크포인트(승인 대기 상태) - 체크포인터가 RedisJSON/Search 를 써서 Stack 이미지
+  redis:
+    image: redis/redis-stack-server:7.4.0-v1
+    container_name: gsre-redis
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-16379}:6379"
+    volumes:
+      - gsre-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  gsre-mysql-data:
+  gsre-es-data:
+  gsre-redis-data:

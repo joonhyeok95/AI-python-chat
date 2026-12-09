@@ -1,0 +1,13 @@
+# 용어집 - 짧은 질문 보완·검색 확장용. term 과 같은 뜻의 말(aliases)을 묶는다. 운영하면서 추가
+- {term: 파드, aliases: [pod, 팟, 포드]}
+- {term: 노드, aliases: [node, 워커, 서버, 호스트]}
+- {term: 로드밸런서, aliases: [LB, lb, 엘비, L4, L7]}
+- {term: 스토리지, aliases: [storage, 볼륨, volume, PVC, 디스크, NFS]}
+- {term: CPU, aliases: [씨피유, cpu, 프로세서]}
+- {term: 메모리, aliases: [mem, memory, 램, RAM]}
+- {term: 재시작, aliases: [restart, 리스타트, 크래시루프, CrashLoopBackOff]}
+- {term: 5xx, aliases: [서버 오류, 에러율, 500 에러]}
+- {term: 지연, aliases: [latency, 레이턴시, 응답시간, 응답 속도]}
+- {term: 알림, aliases: [alert, 얼럿, 경보, 장애 알림]}
+- {term: 최근, aliases: [지금, 현재, 방금], note: 기간이 없으면 최근 1시간}
+- {term: 클러스터, aliases: [cluster, prod-a, prod-b, stg]}

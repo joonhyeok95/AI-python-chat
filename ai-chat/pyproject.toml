@@ -1,0 +1,37 @@
+[project]
+name = "gsre-ai-chat"
+version = "0.1.0"
+description = "GSRE NL2SQL AI 채팅 - FastAPI + LangGraph + Claude (HITL, 검증 SQL RAG)"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "sse-starlette>=2.1",
+  "pydantic>=2.8",
+  "pydantic-settings>=2.4",
+  "anthropic>=0.75",
+  "google-genai>=1.0",
+  "langgraph>=0.6",
+  "langgraph-checkpoint-redis>=0.1",
+  "redis>=5.0",
+  "elasticsearch>=8.15,<9",
+  "sqlalchemy>=2.0",
+  "pymysql>=1.1",
+  "cryptography>=43",
+  "sqlglot>=25",
+  "pyyaml>=6",
+  "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,170 @@
+# 질의 대상 스키마 설명 (gsre_ops). 정확도에 가장 큰 영향 - 실제 스키마로 바꿀 때 이 파일도 같이 고친다.
+#  - time_column : 시계열 테이블의 시간 컬럼. 이 테이블을 쓰는 SQL 은 이 컬럼 조건이 없으면 거부된다
+#  - always      : 질문과 상관없이 항상 넣는 컬럼 (키·시간·조인)
+#  - joins       : 허용 조인 경로 (모델이 조인을 추측하지 않게)
+#  - columns     : desc(설명) / unit(단위) / syn(동의어) / values(값 목록)
+#  변경하면 scripts/init_es.py 로 ES 컬럼 카탈로그를 다시 적재 (schema_hash 가 바뀌어 이전 검증 SQL 은 재검증 대상)
+database: gsre_ops
+tables:
+  hosts:
+    desc: 서버(호스트) 목록과 사양. 현재 상태 테이블 (시계열 아님)
+    always: [host_id, hostname, cluster]
+    columns:
+      host_id: {desc: 호스트 ID}
+      hostname: {desc: 호스트 이름, syn: [서버명, 서버, 호스트, 노드명]}
+      cluster: {desc: 소속 클러스터, values: [prod-a, prod-b, stg]}
+      env: {desc: 환경, values: [prod, stg, dev], syn: [운영, 스테이징, 개발]}
+      zone: {desc: 가용 영역, syn: [존, AZ]}
+      os_name: {desc: 운영체제, syn: [OS, 우분투, 록키]}
+      kernel_version: {desc: 커널 버전}
+      cpu_cores: {desc: CPU 코어 수, unit: 개}
+      mem_total_gb: {desc: 전체 메모리, unit: GB}
+      disk_total_gb: {desc: 전체 디스크, unit: GB}
+      ip_addr: {desc: IP 주소}
+      status: {desc: 호스트 상태, values: [active, maintenance, retired], syn: [점검중, 유지보수]}
+      created_at: {desc: 등록일시}
+  os_health_metrics:
+    desc: OS 헬스 지표. 호스트별 5분 간격 시계열 (CPU·메모리·디스크·네트워크·프로세스)
+    time_column: ts
+    always: [ts, host_id]
+    joins: ["os_health_metrics.host_id = hosts.host_id"]
+    columns:
+      ts: {desc: 수집 시각 (5분 간격)}
+      host_id: {desc: 호스트 ID (hosts.host_id)}
+      cpu_usage_pct: {desc: CPU 사용률, unit: "%", syn: [CPU, 씨피유, CPU 사용량, 사용률]}
+      cpu_iowait_pct: {desc: CPU I/O 대기 비율, unit: "%", syn: [iowait, 아이오웨이트, IO 대기]}
+      cpu_steal_pct: {desc: CPU steal (가상화 호스트에 뺏긴 시간), unit: "%"}
+      load1: {desc: 1분 평균 부하, syn: [로드, load average]}
+      load5: {desc: 5분 평균 부하}
+      load15: {desc: 15분 평균 부하}
+      mem_used_pct: {desc: 메모리 사용률, unit: "%", syn: [메모리, 램, RAM, mem]}
+      mem_available_gb: {desc: 가용 메모리, unit: GB}
+      swap_used_pct: {desc: 스왑 사용률, unit: "%", syn: [swap, 스왑]}
+      disk_used_pct: {desc: 루트 파일시스템 사용률, unit: "%", syn: [디스크 사용량, 디스크 용량, 파일시스템]}
+      inode_used_pct: {desc: inode 사용률, unit: "%"}
+      disk_read_iops: {desc: 디스크 읽기 IOPS, syn: [디스크 IO, 읽기]}
+      disk_write_iops: {desc: 디스크 쓰기 IOPS, syn: [쓰기]}
+      disk_await_ms: {desc: 디스크 평균 응답 대기, unit: ms, syn: [디스크 지연, await]}
+      net_rx_mbps: {desc: 네트워크 수신량, unit: Mbps, syn: [인바운드, 수신 트래픽]}
+      net_tx_mbps: {desc: 네트워크 송신량, unit: Mbps, syn: [아웃바운드, 송신 트래픽]}
+      net_rx_errors: {desc: 수신 오류 수 (구간)}
+      net_tx_errors: {desc: 송신 오류 수 (구간)}
+      tcp_established: {desc: TCP ESTABLISHED 연결 수, syn: [커넥션, 연결 수]}
+      process_count: {desc: 프로세스 수}
+      zombie_count: {desc: 좀비 프로세스 수}
+      open_fds: {desc: 열린 파일 디스크립터 수, syn: [fd, 파일 핸들]}
+      uptime_sec: {desc: 가동 시간, unit: 초}
+  k8s_nodes:
+    desc: 쿠버네티스 노드 현재 상태 (시계열 아님)
+    always: [node_name, cluster, host_id, status]
+    joins: ["k8s_nodes.host_id = hosts.host_id"]
+    columns:
+      node_name: {desc: 노드 이름 (호스트명과 같음), syn: [노드, k8s 노드, 워커]}
+      cluster: {desc: 클러스터}
+      host_id: {desc: 호스트 ID (hosts.host_id)}
+      roles: {desc: 노드 역할, values: [control-plane, worker], syn: [마스터, 컨트롤플레인]}
+      status: {desc: 노드 상태, values: [Ready, NotReady, SchedulingDisabled], syn: [노드 상태, 레디, 코든]}
+      kubelet_version: {desc: kubelet 버전, syn: [쿠버네티스 버전, k8s 버전]}
+      container_runtime: {desc: 컨테이너 런타임}
+      allocatable_cpu_millicores: {desc: 할당 가능 CPU, unit: millicores}
+      allocatable_mem_mb: {desc: 할당 가능 메모리, unit: MB}
+      pod_capacity: {desc: 최대 파드 수}
+      taints: {desc: taint 목록}
+      last_heartbeat: {desc: 마지막 하트비트 시각}
+  k8s_pod_metrics:
+    desc: 파드 지표. 파드별 5분 간격 시계열 (상태·재시작·CPU·메모리·네트워크)
+    time_column: ts
+    always: [ts, cluster, namespace, pod_name, node_name]
+    joins: ["k8s_pod_metrics.node_name = k8s_nodes.node_name"]
+    columns:
+      ts: {desc: 수집 시각 (5분 간격)}
+      cluster: {desc: 클러스터}
+      namespace: {desc: 네임스페이스, syn: [ns, 네임스페이스]}
+      pod_name: {desc: 파드 이름, syn: [파드, pod, 팟]}
+      workload: {desc: 워크로드(Deployment/StatefulSet) 이름, syn: [디플로이먼트, 앱, 서비스]}
+      node_name: {desc: 실행 노드 (k8s_nodes.node_name)}
+      phase: {desc: 파드 단계, values: [Running, Pending, Failed, Succeeded], syn: [상태, 페이즈]}
+      ready: {desc: Ready 여부 (1/0)}
+      restart_count: {desc: 누적 재시작 횟수 (증가량 = 구간 끝 - 시작), syn: [재시작, 리스타트, 크래시]}
+      oom_killed: {desc: 최근 OOMKilled 여부 (1/0), syn: [OOM, 메모리 부족 종료]}
+      cpu_millicores: {desc: CPU 사용량, unit: millicores, syn: [파드 CPU]}
+      cpu_request_millicores: {desc: CPU request, unit: millicores}
+      cpu_limit_millicores: {desc: CPU limit, unit: millicores}
+      mem_mb: {desc: 메모리 사용량, unit: MB, syn: [파드 메모리]}
+      mem_request_mb: {desc: 메모리 request, unit: MB}
+      mem_limit_mb: {desc: 메모리 limit, unit: MB, syn: [메모리 한도]}
+      net_rx_kbps: {desc: 수신량, unit: kbps}
+      net_tx_kbps: {desc: 송신량, unit: kbps}
+  k8s_events:
+    desc: 쿠버네티스 이벤트 (경고·스케줄 실패·OOM 등) 시계열
+    time_column: ts
+    always: [ts, cluster, namespace, involved_name, reason]
+    columns:
+      event_id: {desc: 이벤트 ID}
+      ts: {desc: 발생 시각}
+      cluster: {desc: 클러스터}
+      namespace: {desc: 네임스페이스}
+      involved_kind: {desc: 대상 종류, values: [Pod, Node, Deployment]}
+      involved_name: {desc: 대상 이름 (파드명·노드명)}
+      event_type: {desc: 이벤트 유형, values: [Normal, Warning], syn: [경고]}
+      reason: {desc: 사유, values: [BackOff, OOMKilling, Failed, Unhealthy, FailedScheduling, NodeNotSchedulable, Pulled]}
+      message: {desc: 이벤트 메시지}
+      event_count: {desc: 같은 이벤트 반복 횟수}
+  lb_metrics:
+    desc: 로드밸런서 지표. LB·리스너별 5분 간격 시계열 (연결·요청·응답코드·지연·타깃 상태)
+    time_column: ts
+    always: [ts, lb_name, listener_port]
+    columns:
+      ts: {desc: 수집 시각 (5분 간격)}
+      lb_name: {desc: 로드밸런서 이름, values: [lb-web-prod, lb-api-prod, lb-db-prod], syn: [LB, 로드밸런서, 엘비]}
+      lb_type: {desc: LB 유형, values: [L4, L7]}
+      listener_port: {desc: 리스너 포트}
+      active_connections: {desc: 활성 연결 수, syn: [동시 접속, 커넥션]}
+      new_connections_per_sec: {desc: 초당 신규 연결, unit: /s}
+      requests_per_sec: {desc: 초당 요청 수, unit: /s, syn: [RPS, TPS, 요청량, 트래픽]}
+      http_2xx: {desc: 2xx 응답 수 (5분 구간)}
+      http_3xx: {desc: 3xx 응답 수 (5분 구간)}
+      http_4xx: {desc: 4xx 응답 수 (5분 구간), syn: [클라이언트 오류]}
+      http_5xx: {desc: 5xx 응답 수 (5분 구간), syn: [서버 오류, 에러, 5xx 에러율]}
+      latency_p50_ms: {desc: 응답 지연 중앙값, unit: ms, syn: [응답시간, 레이턴시]}
+      latency_p95_ms: {desc: 응답 지연 p95, unit: ms}
+      latency_p99_ms: {desc: 응답 지연 p99, unit: ms}
+      healthy_targets: {desc: 정상 타깃 수, syn: [헬시]}
+      unhealthy_targets: {desc: 비정상 타깃 수, syn: [언헬시, 장애 타깃]}
+      bytes_in_mb: {desc: 수신 바이트 (구간), unit: MB}
+      bytes_out_mb: {desc: 송신 바이트 (구간), unit: MB}
+  storage_volume_metrics:
+    desc: 스토리지 볼륨(PVC·NFS) 지표. 볼륨별 5분 간격 시계열 (용량·IOPS·지연·상태)
+    time_column: ts
+    always: [ts, volume_id, volume_name, cluster]
+    joins: ["storage_volume_metrics.attached_node = k8s_nodes.node_name"]
+    columns:
+      ts: {desc: 수집 시각 (5분 간격)}
+      volume_id: {desc: 볼륨 ID}
+      volume_name: {desc: 볼륨(PVC) 이름, syn: [볼륨, PVC, 스토리지, NFS]}
+      storage_class: {desc: 스토리지 클래스, values: [ssd, hdd, nfs]}
+      cluster: {desc: 클러스터}
+      attached_node: {desc: 연결된 노드 (k8s_nodes.node_name, NFS 는 NULL)}
+      capacity_gb: {desc: 전체 용량, unit: GB}
+      used_gb: {desc: 사용 용량, unit: GB, syn: [사용량, 볼륨 사용률(used_gb/capacity_gb)]}
+      read_iops: {desc: 읽기 IOPS}
+      write_iops: {desc: 쓰기 IOPS}
+      read_latency_ms: {desc: 읽기 지연, unit: ms}
+      write_latency_ms: {desc: 쓰기 지연, unit: ms}
+      throughput_mbps: {desc: 처리량, unit: MBps}
+      status: {desc: 볼륨 상태, values: [Bound, Degraded, Failed], syn: [장애, 디그레이드]}
+  alerts:
+    desc: 모니터링 알림 (OS·K8s·LB·스토리지) 시계열
+    time_column: ts
+    always: [ts, source, target, severity, status]
+    columns:
+      alert_id: {desc: 알림 ID}
+      ts: {desc: 발생 시각}
+      source: {desc: 알림 출처, values: [os, k8s, lb, storage]}
+      target: {desc: 대상 (호스트명·파드·LB·볼륨 이름)}
+      cluster: {desc: 클러스터}
+      severity: {desc: 심각도, values: [critical, warning, info], syn: [크리티컬, 경고, 심각]}
+      rule_name: {desc: 알림 규칙 이름}
+      summary: {desc: 알림 내용}
+      status: {desc: 알림 상태, values: [firing, resolved], syn: [발생 중, 해소]}
+      resolved_at: {desc: 해소 시각}
